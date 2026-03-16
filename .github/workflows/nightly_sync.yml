@@ -1,0 +1,57 @@
+name: 🌙 Target75 Nightly Sync
+
+on:
+  # Run every night at 8:00 PM IST = 14:30 UTC
+  schedule:
+    - cron: "30 14 * * *"
+
+  # Allow manual trigger from GitHub Actions UI
+  workflow_dispatch:
+
+jobs:
+  scrape-and-sync:
+    name: Scrape Vignan Portal & Sync to Supabase
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      # ── Checkout ────────────────────────────────────────────────────────────
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # ── Python setup ────────────────────────────────────────────────────────
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: sync_engine/requirements.txt
+
+      - name: Install Python dependencies
+        working-directory: sync_engine
+        run: pip install -r requirements.txt
+
+      # ── Playwright browser install ───────────────────────────────────────────
+      - name: Install Playwright Chromium
+        run: python -m playwright install chromium --with-deps
+
+      # ── Run scraper ──────────────────────────────────────────────────────────
+      - name: Run nightly scraper
+        working-directory: sync_engine
+        env:
+          PORTAL_USERNAME: ${{ secrets.PORTAL_USERNAME }}
+          PORTAL_PASSWORD: ${{ secrets.PORTAL_PASSWORD }}
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          # Optional alert integrations
+          TWILIO_ACCOUNT_SID: ${{ secrets.TWILIO_ACCOUNT_SID }}
+          TWILIO_AUTH_TOKEN: ${{ secrets.TWILIO_AUTH_TOKEN }}
+          TWILIO_WHATSAPP_FROM: ${{ secrets.TWILIO_WHATSAPP_FROM }}
+        run: python scraper.py
+
+      # ── Notify on failure ────────────────────────────────────────────────────
+      - name: Notify on sync failure
+        if: failure()
+        run: |
+          echo "::error::Nightly sync failed after all retries. Check scraper logs above."
+          # TODO: Send admin alert (email/Slack) when sync fails consistently
